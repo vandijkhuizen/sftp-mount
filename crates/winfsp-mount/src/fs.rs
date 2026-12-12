@@ -90,7 +90,8 @@ pub fn run(args: Args) -> anyhow::Result<()> {
         .persistent_acls(true)
         .post_cleanup_when_modified_only(true);
 
-    let mut host = FileSystemHost::new(params, fs)?;
+    // Standaard FineGuard: WinFsp mag aanroepen tegelijk uitvoeren.
+    let mut host: FileSystemHost<SftpFs> = FileSystemHost::new(params, fs)?;
     match &args.mount {
         Some(letter) => host.mount(letter.as_str())?,
         None => host.mount(MountPoint::NextFreeDrive)?,
