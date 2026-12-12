@@ -11,7 +11,8 @@ Windows Verkenner ──► WinFsp ──► winfsp-mount ──► sftp-core �
 | Crate | Platform | Wat |
 |---|---|---|
 | `crates/sftp-core` | overal | SSH-verbinding, controle van de hostsleutel via `known_hosts`, inloggen met sleutel, SFTP-bewerkingen en een korte cache voor bestandsinfo |
-| `crates/winfsp-mount` | Windows | WinFsp-bestandssysteem dat de aanroepen van de Verkenner vertaalt naar SFTP |
+| `crates/winfsp-mount` | Windows | WinFsp-bestandssysteem dat de aanroepen van de Verkenner vertaalt naar SFTP, plus de CLI `winfsp-mount` |
+| `crates/sftp-tray` | Windows | App in het systeemvak: meerdere koppelingen instellen, koppelen en ontkoppelen |
 
 ## Mac mini voorbereiden
 
@@ -32,7 +33,22 @@ cargo build --release -p winfsp-mount
 .\target\release\winfsp-mount.exe --host macmini.local --user addy --mount M:
 ```
 
-Opties: `--remote-root /Volumes/Data` om een andere map te koppelen, `-i <sleutel>`, `--label`, `--cache-ttl`. Met `RUST_LOG=debug` zie je meer logregels.
+Opties: `--remote-root ~/claude` of `--remote-root /Volumes/Data` om een andere map te koppelen (`~/` telt vanaf je thuismap), `-i <sleutel>`, `--label`, `--cache-ttl`. Met `RUST_LOG=debug` zie je meer logregels.
+
+## App in het systeemvak
+
+```powershell
+cargo build --release -p sftp-tray
+.\target\release\sftp-tray.exe
+```
+
+- Het icoon rechtsonder toont de toestand: grijs (niets gekoppeld), blauw met groen lampje (gekoppeld), oranje (bezig) of rood (fout).
+- Klik op het icoon voor het menu. Per koppeling kun je koppelen, ontkoppelen en openen in de Verkenner. Verder: *Alles ontkoppelen*, *Instellingen...*, *Starten bij aanmelden* en *Afsluiten*.
+- In *Instellingen* beheer je de koppelingen: naam, server, poort, gebruiker, map op de server (bijvoorbeeld `~/claude`), schijfletter, SSH-sleutel en *Koppelen zodra de app start*.
+- **Zonder schijfletter** (de standaard) verschijnt een koppeling als map in `%USERPROFILE%\SFTP\<naam>`. Die map staat, net als OneDrive, als *SFTP-schijven* in de zijbalk van de Verkenner. Dat item wordt per gebruiker in `HKCU` gezet en verdwijnt weer als geen enkele koppeling het nog nodig heeft.
+- Een onbekende server toont eerst de vingerafdruk van de hostsleutel. Pas na *Ja* wordt die opgeslagen in `known_hosts`.
+- De instellingen staan in `%APPDATA%\sftp-mount\config.toml` en de logregels in `sftp-tray.log` in dezelfde map. Met `--config <pad>` gebruik je een ander bestand. Er worden geen wachtwoorden opgeslagen.
+- *Starten bij aanmelden* zet de exe in `HKCU\...\Run`. Let op: blokkeert een Defender ASR-regel onbekende programma's, dan moet de map met de exe daar een uitzondering voor hebben.
 
 ## Op macOS testen (zonder Windows)
 
@@ -44,7 +60,8 @@ cargo run -p sftp-core --example probe -- --host macmini.local --user addy cat D
 
 ## Status en beperkingen
 
-- Lezen, schrijven, aanmaken, hernoemen en verwijderen zijn gebouwd. De SFTP-laag is getest tegen OpenSSH op macOS. De WinFsp-laag moet nog op Windows getest worden.
+- Lezen, schrijven, aanmaken, hernoemen en verwijderen zijn gebouwd. De SFTP-laag is getest tegen OpenSSH op macOS. De WinFsp-laag en de tray-app zijn getest op Windows 11 met WinFsp 2.2.
 - Gebruikt `ring` als crypto-backend in plaats van `aws-lc-rs`, zodat bouwen op Windows geen NASM of CMake nodig heeft.
-- Nog niet gebouwd: opnieuw verbinden na een verbroken verbinding, inloggen via de SSH-agent, tijdstempels doorzetten naar de Mac (`set_basic_info`), en een programma in het systeemvak.
+- Valt de verbinding weg (slaapstand, ander netwerk, herstarte server), dan verbindt de eerstvolgende bewerking vanzelf opnieuw. Open bestanden worden daarna opnieuw geopend. Na een slaapstand kan de eerste bewerking ongeveer 10 seconden duren: zo lang wacht SFTP op een antwoord van de oude verbinding.
+- Nog niet gebouwd: inloggen via de SSH-agent, tijdstempels doorzetten naar de Mac (`set_basic_info`) en vooruit lezen (lezen is nu ongeveer 4 keer langzamer dan schrijven).
 - Alle bestanden krijgen in Windows volledige rechten. De echte rechten bepaalt de Mac mini.

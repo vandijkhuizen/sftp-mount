@@ -33,6 +33,9 @@ pub enum Error {
 
     #[error("hostcertificaten worden nog niet ondersteund")]
     HostCertificate,
+
+    #[error("verbinding met de server is verbroken; opnieuw verbinden lukt nog niet")]
+    Disconnected,
 }
 
 impl Error {
@@ -50,5 +53,15 @@ impl Error {
 
     pub fn is_permission_denied(&self) -> bool {
         matches!(self.sftp_status(), Some(StatusCode::PermissionDenied))
+    }
+
+    /// Wijst de fout op een verbroken verbinding (en niet op een antwoord
+    /// van de server)? Dan helpt opnieuw verbinden.
+    pub fn is_connection_lost(&self) -> bool {
+        match self {
+            Error::Sftp(russh_sftp::client::error::Error::Status(_)) => false,
+            Error::Sftp(_) | Error::Ssh(_) | Error::Io(_) | Error::Disconnected => true,
+            _ => false,
+        }
     }
 }

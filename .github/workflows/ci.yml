@@ -27,11 +27,13 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests
         run: cargo test
-      - name: Release-build winfsp-mount
+      - name: Release-build winfsp-mount en sftp-tray
         if: runner.os == 'Windows'
-        run: cargo build --release -p winfsp-mount
+        run: cargo build --release -p winfsp-mount -p sftp-tray
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: winfsp-mount
-          path: target/release/winfsp-mount.exe
+          path: |
+            target/release/winfsp-mount.exe
+            target/release/sftp-tray.exe

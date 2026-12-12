@@ -1,9 +1,5 @@
 //! Koppelt een map op de Mac mini als schijfletter in de Windows Verkenner.
 
-mod convert;
-#[cfg(windows)]
-mod fs;
-
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -28,7 +24,7 @@ pub struct Args {
     /// Onbekende hostsleutel opslaan (alleen de eerste keer, na controle)
     #[arg(long)]
     pub accept_new_host_key: bool,
-    /// Map op de Mac die je wilt zien (standaard: je thuismap)
+    /// Map op de Mac die je wilt zien, bijvoorbeeld ~/claude (standaard: je thuismap)
     #[arg(long)]
     pub remote_root: Option<String>,
     /// Schijfletter, bijvoorbeeld M:. Leeg = eerste vrije letter vanaf Z:
@@ -52,13 +48,44 @@ fn main() -> anyhow::Result<()> {
     run(args)
 }
 
+impl Args {
+    fn spec(&self) -> winfsp_mount::MountSpec {
+        winfsp_mount::MountSpec {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            identity: self.identity.clone(),
+            known_hosts: self.known_hosts.clone(),
+            accept_new_host_key: self.accept_new_host_key,
+            remote_root: self.remote_root.clone(),
+            drive: self.mount.clone(),
+            label: self.label.clone(),
+            cache_ttl: self.cache_ttl,
+        }
+    }
+}
+
 #[cfg(windows)]
 fn run(args: Args) -> anyhow::Result<()> {
-    fs::run(args)
+    winfsp_mount::init_winfsp()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let mounted = winfsp_mount::Mounted::start(&args.spec(), runtime.handle())?;
+    println!(
+        "{}@{}:{} is gekoppeld als '{}'. Druk op Ctrl+C om te ontkoppelen.",
+        args.user,
+        args.host,
+        mounted.root,
+        args.mount.as_deref().unwrap_or("eerste vrije schijfletter"),
+    );
+    runtime.block_on(tokio::signal::ctrl_c())?;
+    println!("Ontkoppelen...");
+    mounted.stop();
+    Ok(())
 }
 
 #[cfg(not(windows))]
-fn run(_args: Args) -> anyhow::Result<()> {
+fn run(args: Args) -> anyhow::Result<()> {
+    let _ = args.spec();
     anyhow::bail!(
         "winfsp-mount werkt alleen op Windows. Test de SFTP-laag op macOS met:\n  \
          cargo run -p sftp-core --example probe -- --host <mac> --user <naam> ls"
