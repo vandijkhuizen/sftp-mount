@@ -42,7 +42,46 @@ const FSP_CLEANUP_DELETE: u32 = 0x01;
 /// SSH-gebruiker niet mag, geeft een "toegang geweigerd" van de server.
 const SDDL: windows::core::PCWSTR = w!("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;WD)");
 
+/// Laadt winfsp-x64.dll uit de installatiemap van WinFsp. Die staat niet in
+/// PATH, en zonder de feature `system` zoekt `winfsp_init` alleen op naam.
+/// Is de DLL eenmaal geladen, dan vindt `winfsp_init` hem op naam terug.
+fn load_installed_winfsp() {
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::{HSTRING, PCWSTR};
+
+    for key in [w!("SOFTWARE\\WOW6432Node\\WinFsp"), w!("SOFTWARE\\WinFsp")] {
+        let mut buf = [0u16; 260];
+        let mut size = std::mem::size_of_val(&buf) as u32;
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key,
+                w!("InstallDir"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        }
+        .is_ok();
+        if !ok {
+            continue;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let dir = String::from_utf16_lossy(&buf[..len]);
+        let dll = HSTRING::from(format!(
+            "{}\\bin\\winfsp-x64.dll",
+            dir.trim_end_matches('\\')
+        ));
+        if unsafe { LoadLibraryW(PCWSTR(dll.as_ptr())) }.is_ok() {
+            return;
+        }
+    }
+}
+
 pub fn run(args: Args) -> anyhow::Result<()> {
+    load_installed_winfsp();
     let _init = winfsp::winfsp_init().context(
         "WinFsp niet gevonden. Installeer het via https://winfsp.dev/rel/ of 'winget install WinFsp.WinFsp'",
     )?;
@@ -442,6 +481,7 @@ impl FileSystemContext for SftpFs {
         replace_if_exists: bool,
     ) -> FspResult<()> {
         let to = self.remote(new_file_name);
+        tracing::debug!(from = %context.path, %to, replace_if_exists, "hernoemen");
         if !replace_if_exists
             && self
                 .block_on(self.client.stat(&to))
