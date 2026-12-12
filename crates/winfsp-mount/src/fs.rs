@@ -481,6 +481,7 @@ impl FileSystemContext for SftpFs {
         replace_if_exists: bool,
     ) -> FspResult<()> {
         let to = self.remote(new_file_name);
+        tracing::debug!(from = %context.path, %to, replace_if_exists, "hernoemen");
         if !replace_if_exists
             && self
                 .block_on(self.client.stat(&to))
