@@ -301,7 +301,11 @@ mod tests {
         let mut m = mac("Mac: mini?", "");
         assert!(m.validate().is_ok());
         assert_eq!(m.to_spec().drive, None);
-        assert_eq!(m.mount_point(base), "C:\\Users\\addy\\SFTP\\Mac_ mini_");
+        // Via join, zodat de test ook op macOS (met /) klopt.
+        assert_eq!(
+            m.mount_point(base),
+            base.join("Mac_ mini_").display().to_string()
+        );
         m.drive = "m".into();
         assert_eq!(m.mount_point(base), "M:");
         assert_eq!(m.to_spec().drive, Some("M:".into()));
