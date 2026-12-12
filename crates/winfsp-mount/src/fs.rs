@@ -8,8 +8,8 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use anyhow::Context;
-use sftp_core::{CacheConfig, CachedClient, Client, ConnectOptions, Entry, OpenMode, RemoteFile};
-use tokio::runtime::{Handle, Runtime};
+use sftp_core::{CacheConfig, CachedClient, Client, Entry, OpenMode, RemoteFile};
+use tokio::runtime::Handle;
 use windows::Win32::Foundation::{
     NTSTATUS, STATUS_ACCESS_DENIED, STATUS_DIRECTORY_NOT_EMPTY, STATUS_END_OF_FILE,
     STATUS_FILE_IS_A_DIRECTORY, STATUS_NOT_A_DIRECTORY, STATUS_OBJECT_NAME_COLLISION,
@@ -27,8 +27,8 @@ use winfsp::filesystem::{
 use winfsp::host::{FileSystemHost, MountPoint, VolumeParams};
 use winfsp::{FspError, U16CStr};
 
-use crate::Args;
 use crate::convert::{attributes, to_filetime, to_remote};
+use crate::{MountSpec, resolve_remote_root};
 
 type FspResult<T> = winfsp::Result<T>;
 
@@ -80,36 +80,97 @@ fn load_installed_winfsp() {
     }
 }
 
-pub fn run(args: Args) -> anyhow::Result<()> {
+/// Laadt en initialiseert WinFsp. Eén keer per proces aanroepen, vóór de
+/// eerste koppeling.
+pub fn init_winfsp() -> anyhow::Result<()> {
     load_installed_winfsp();
-    let _init = winfsp::winfsp_init().context(
+    winfsp::winfsp_init().context(
         "WinFsp niet gevonden. Installeer het via https://winfsp.dev/rel/ of 'winget install WinFsp.WinFsp'",
     )?;
+    Ok(())
+}
 
-    let runtime = Runtime::new()?;
-    let mut opts = ConnectOptions::new(&args.host, &args.user);
-    opts.port = args.port;
-    opts.identity = args.identity.clone();
-    opts.known_hosts = args.known_hosts.clone();
-    opts.accept_new_host_key = args.accept_new_host_key;
+/// Eén actieve koppeling. Ontkoppelt bij `stop` of als hij wordt opgeruimd.
+pub struct Mounted {
+    host: Option<FileSystemHost<SftpFs>>,
+    /// Map op de Mac die als schijf zichtbaar is.
+    pub root: String,
+}
 
-    let client = runtime.block_on(Client::connect(&opts))?;
-    let root = match &args.remote_root {
-        Some(root) => root.clone(),
-        None => runtime.block_on(client.home_dir())?,
-    };
-    tracing::info!(%root, "map op de Mac");
+impl Mounted {
+    /// Verbindt met de server en koppelt de schijf. Blokkeert tot de schijf
+    /// klaar is, dus niet aanroepen vanaf een UI-thread. `rt` moet een
+    /// multi-thread runtime zijn die blijft draaien zolang de schijf bestaat.
+    pub fn start(spec: &MountSpec, rt: &Handle) -> Result<Self, MountError> {
+        let opts = spec.connect_options();
+        let client = rt
+            .block_on(Client::connect(&opts))
+            .map_err(MountError::Connect)?;
+        let home = rt
+            .block_on(client.home_dir())
+            .map_err(MountError::Connect)?;
+        let root = resolve_remote_root(spec.remote_root.as_deref(), &home);
+        tracing::info!(%root, "map op de Mac");
+        let host = mount_client(client, &root, spec, rt).map_err(MountError::Mount)?;
+        Ok(Self {
+            host: Some(host),
+            root,
+        })
+    }
 
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(mut host) = self.host.take() {
+            host.stop();
+            host.unmount();
+        }
+    }
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Waarom koppelen mislukte. Bij `Connect` kan de aanroeper de SFTP-fout
+/// bekijken, bijvoorbeeld om een onbekende hostsleutel te laten bevestigen.
+#[derive(Debug)]
+pub enum MountError {
+    Connect(sftp_core::Error),
+    Mount(anyhow::Error),
+}
+
+impl std::fmt::Display for MountError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MountError::Connect(e) => write!(f, "verbinden mislukt: {e}"),
+            MountError::Mount(e) => write!(f, "koppelen mislukt: {e:#}"),
+        }
+    }
+}
+
+impl std::error::Error for MountError {}
+
+fn mount_client(
+    client: Client,
+    root: &str,
+    spec: &MountSpec,
+    rt: &Handle,
+) -> anyhow::Result<FileSystemHost<SftpFs>> {
     let fs = SftpFs {
         client: CachedClient::new(
             client,
             CacheConfig {
-                ttl: std::time::Duration::from_secs(args.cache_ttl),
+                ttl: std::time::Duration::from_secs(spec.cache_ttl),
             },
         ),
-        root: root.clone(),
-        rt: runtime.handle().clone(),
-        label: args.label.clone(),
+        root: root.to_string(),
+        rt: rt.clone(),
+        label: spec.label.clone(),
         security: security_descriptor()?,
     };
 
@@ -120,7 +181,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
         .sectors_per_allocation_unit(1)
         .max_component_length(255)
         .volume_creation_time(to_filetime(Some(std::time::SystemTime::now())))
-        .volume_serial_number(0x5f7c_0001)
+        .volume_serial_number(spec.serial_number())
         .file_info_timeout(1000)
         // APFS is standaard hoofdletterongevoelig maar behoudt hoofdletters.
         .case_sensitive_search(false)
@@ -131,24 +192,14 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 
     // Standaard FineGuard: WinFsp mag aanroepen tegelijk uitvoeren.
     let mut host: FileSystemHost<SftpFs> = FileSystemHost::new(params, fs)?;
-    match &args.mount {
-        Some(letter) => host.mount(letter.as_str())?,
+    match &spec.drive {
+        Some(letter) => host
+            .mount(letter.as_str())
+            .with_context(|| format!("schijfletter {letter} is niet beschikbaar"))?,
         None => host.mount(MountPoint::NextFreeDrive)?,
     }
     host.start()?;
-    println!(
-        "{}@{}:{} is gekoppeld als '{}'. Druk op Ctrl+C om te ontkoppelen.",
-        args.user,
-        args.host,
-        root,
-        args.mount.as_deref().unwrap_or("eerste vrije schijfletter"),
-    );
-
-    runtime.block_on(tokio::signal::ctrl_c())?;
-    println!("Ontkoppelen...");
-    host.stop();
-    host.unmount();
-    Ok(())
+    Ok(host)
 }
 
 fn security_descriptor() -> anyhow::Result<Vec<u8>> {

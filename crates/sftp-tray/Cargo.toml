@@ -1,0 +1,31 @@
+[package]
+name = "sftp-tray"
+description = "Systeemvak-app om SFTP-schijven (zoals de Mac mini) te koppelen en in te stellen"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winfsp-mount = { path = "../winfsp-mount" }
+sftp-core.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+native-windows-gui = { version = "1.0.13", default-features = false, features = [
+    "file-dialog", "notice", "listbox", "combobox", "tray-notification",
+    "message-window", "menu", "cursor", "high-dpi",
+] }
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winfsp = { version = "0.13", default-features = false, features = ["delayload"] }

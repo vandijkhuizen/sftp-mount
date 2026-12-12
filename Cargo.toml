@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sftp-core", "crates/winfsp-mount"]
+members = ["crates/sftp-core", "crates/winfsp-mount", "crates/sftp-tray"]
 
 [workspace.package]
 edition = "2024"
