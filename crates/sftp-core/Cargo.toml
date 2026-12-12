@@ -1,0 +1,18 @@
+[package]
+name = "sftp-core"
+description = "SFTP-client voor de Mac mini, platformonafhankelijk"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+russh.workspace = true
+russh-sftp.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tracing-subscriber.workspace = true

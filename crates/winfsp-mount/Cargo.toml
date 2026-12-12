@@ -1,0 +1,27 @@
+[package]
+name = "winfsp-mount"
+description = "Koppelt de Mac mini als schijfletter in Windows via WinFsp en SFTP"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sftp-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winfsp = "0.13"
+# Zelfde versie als winfsp gebruikt, voor de NTSTATUS-constanten.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+] }
+
+[build-dependencies]
+winfsp = { version = "0.13", default-features = false, features = ["delayload"] }
