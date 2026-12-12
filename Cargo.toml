@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/sftp-core", "crates/winfsp-mount"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+sftp-core = { path = "crates/sftp-core" }
+anyhow = "1"
+thiserror = "2"
+# ring i.p.v. aws-lc-rs: bouwt op Windows zonder NASM/CMake en laat zich
+# vanaf macOS voor Windows typechecken.
+russh = { version = "0.66", default-features = false, features = [
+    "ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh",
+    "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
+russh-sftp = "4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive", "env"] }
