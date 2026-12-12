@@ -62,5 +62,6 @@ cargo run -p sftp-core --example probe -- --host macmini.local --user addy cat D
 
 - Lezen, schrijven, aanmaken, hernoemen en verwijderen zijn gebouwd. De SFTP-laag is getest tegen OpenSSH op macOS. De WinFsp-laag en de tray-app zijn getest op Windows 11 met WinFsp 2.2.
 - Gebruikt `ring` als crypto-backend in plaats van `aws-lc-rs`, zodat bouwen op Windows geen NASM of CMake nodig heeft.
-- Nog niet gebouwd: opnieuw verbinden na een verbroken verbinding, inloggen via de SSH-agent, tijdstempels doorzetten naar de Mac (`set_basic_info`) en vooruit lezen (lezen is nu ongeveer 4 keer langzamer dan schrijven).
+- Valt de verbinding weg (slaapstand, ander netwerk, herstarte server), dan verbindt de eerstvolgende bewerking vanzelf opnieuw. Open bestanden worden daarna opnieuw geopend. Na een slaapstand kan de eerste bewerking ongeveer 10 seconden duren: zo lang wacht SFTP op een antwoord van de oude verbinding.
+- Nog niet gebouwd: inloggen via de SSH-agent, tijdstempels doorzetten naar de Mac (`set_basic_info`) en vooruit lezen (lezen is nu ongeveer 4 keer langzamer dan schrijven).
 - Alle bestanden krijgen in Windows volledige rechten. De echte rechten bepaalt de Mac mini.
