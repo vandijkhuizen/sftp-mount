@@ -6,10 +6,19 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # Moet op dezelfde versie blijven als winfsp gebruikt (NTSTATUS-conversie
+      # in winfsp-mount). Alleen patch-updates; de rest volgt winfsp.
+      - dependency-name: windows
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
     groups:
-      # Kleine updates samen in één PR; grote versies apart.
+      # Kleine updates samen in één PR; grote versies apart. Bij 0.x-crates is
+      # een minor-update breaking, dus russh en winfsp krijgen een eigen PR.
       cargo-minor-patch:
         update-types: [minor, patch]
+        exclude-patterns: ["russh*", "winfsp*"]
     commit-message:
       prefix: "Cargo"
 
