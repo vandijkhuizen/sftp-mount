@@ -35,8 +35,13 @@ Dit zijn geen geheimen: inloggen gaat via OIDC, zonder wachtwoord of sleutel in 
 
 **Verplicht:** zet onder *Settings → Environments → release* bij *Deployment branches and tags*
 de keuze *Selected branches and tags* met alleen de tagregel `v*`. Anders kan een workflow op een willekeurige
-branch zich als `release` voordoen en code laten signeren als SEVENP. Wil je elke release eerst zelf goedkeuren,
-zet dan ook *Required reviewers* aan.
+branch zich als `release` voordoen en code laten signeren als SEVENP.
+
+**Ook verplicht:** de tagregel kijkt alleen naar de naam. Iedereen met schrijfrechten kan een tag `v9.9.9` op een
+niet-gereviewde commit zetten. Doe daarom minstens één van deze twee:
+- *Settings → Rules → Rulesets → New tag ruleset*: doel `v*`, regels *Restrict creations*, *Restrict updates* en
+  *Restrict deletions*, en alleen beheerders in de *Bypass list*.
+- *Required reviewers* aanzetten op de environment `release`, zodat elke release eerst goedgekeurd moet worden.
 
 ## Een release maken
 
