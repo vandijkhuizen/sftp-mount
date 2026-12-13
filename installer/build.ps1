@@ -41,7 +41,7 @@ $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
 if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
     Invoke-Checked dotnet @("tool", "install", "--global", "wix", "--version", $WixVersion)
 }
-foreach ($ext in "WixToolset.Bal.wixext", "WixToolset.Util.wixext") {
+foreach ($ext in "WixToolset.BootstrapperApplications.wixext", "WixToolset.Util.wixext") {
     Invoke-Checked wix @("extension", "add", "-g", "$ext/$WixVersion")
 }
 
@@ -67,7 +67,7 @@ if ($Stap -in "alles", "bundle") {
         }
     }
     Invoke-Checked wix @("build",
-        "-ext", "WixToolset.Bal.wixext", "-ext", "WixToolset.Util.wixext",
+        "-ext", "WixToolset.BootstrapperApplications.wixext", "-ext", "WixToolset.Util.wixext",
         "-d", "Version=$version", "-d", "Msi=$msi", "-d", "WinFspMsi=$WinFspMsi",
         "-o", $setup, (Join-Path $PSScriptRoot "bundle.wxs"))
     Write-Host "Gemaakt: $setup"
