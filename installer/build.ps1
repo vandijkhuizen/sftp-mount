@@ -42,7 +42,7 @@ if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
     Invoke-Checked dotnet @("tool", "install", "--global", "wix", "--version", $WixVersion)
 }
 foreach ($ext in "WixToolset.Bal.wixext", "WixToolset.Util.wixext") {
-    Invoke-Checked wix @("extension", "add", "--global", "$ext/$WixVersion")
+    Invoke-Checked wix @("extension", "add", "-g", "$ext/$WixVersion")
 }
 
 if ($Stap -in "alles", "msi") {
