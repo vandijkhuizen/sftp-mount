@@ -272,6 +272,8 @@ impl Client {
             state: Mutex::new(FileState {
                 file: Some(file),
                 generation,
+                // Een vers geopend bestand staat aan het begin.
+                read_pos: Some(0),
             }),
         })
     }
@@ -427,18 +429,25 @@ struct FileState {
     file: Option<russh_sftp::client::fs::File>,
     /// Verbinding waarop `file` geopend is.
     generation: u64,
+    /// Positie waar de vorige leesactie ophield. Leest de volgende actie
+    /// precies daar verder, dan slaan we de `seek` over: die gooit de
+    /// vooruitgelezen data van russh-sftp weg en begint de pijplijn opnieuw.
+    /// `None` na een schrijfactie, fout of einde bestand.
+    read_pos: Option<u64>,
 }
 
 /// Voert `$body` uit met het open bestand `$f`, en opent het zo nodig
 /// opnieuw. Bij een verbroken verbinding: opnieuw verbinden, opnieuw
 /// openen en `$body` nog één keer uitvoeren.
 macro_rules! with_file {
-    ($self:ident, $f:ident => $body:block) => {{
+    ($self:ident, $f:ident, $pos:ident => $body:block) => {{
         let mut state = $self.state.lock().await;
         $self.ensure_open(&mut state).await?;
         let generation = state.generation;
         let first: Result<_> = {
-            let $f = state.file.as_mut().expect("net geopend");
+            let FileState { file, read_pos, .. } = &mut *state;
+            let $f = file.as_mut().expect("net geopend");
+            let $pos = read_pos;
             async { $body }.await
         };
         match first {
@@ -447,7 +456,9 @@ macro_rules! with_file {
                 state.file = None;
                 $self.client.reconnect(generation).await?;
                 $self.ensure_open(&mut state).await?;
-                let $f = state.file.as_mut().expect("net geopend");
+                let FileState { file, read_pos, .. } = &mut *state;
+                let $f = file.as_mut().expect("net geopend");
+                let $pos = read_pos;
                 async { $body }.await
             }
             other => other,
@@ -481,13 +492,18 @@ impl RemoteFile {
         };
         state.file = Some(file);
         state.generation = current.generation;
+        state.read_pos = None;
         Ok(())
     }
 
     /// Leest maximaal `len` bytes vanaf `offset`. Minder bytes = einde bestand.
     pub async fn read_at(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
-        with_file!(self, file => {
-            file.seek(SeekFrom::Start(offset)).await?;
+        with_file!(self, file, read_pos => {
+            // Eerst wissen: bij een fout halverwege moet de volgende keer
+            // wel weer gezocht worden.
+            if read_pos.take() != Some(offset) {
+                file.seek(SeekFrom::Start(offset)).await?;
+            }
             let mut buf = vec![0u8; len];
             let mut filled = 0;
             while filled < len {
@@ -498,12 +514,19 @@ impl RemoteFile {
                 filled += n;
             }
             buf.truncate(filled);
+            // Bij het einde van het bestand onthoudt russh-sftp "eof"; een
+            // seek wist dat, voor als het bestand intussen groeit.
+            if filled == len {
+                *read_pos = Some(offset + filled as u64);
+            }
             Ok(buf)
         })
     }
 
     pub async fn write_at(&self, offset: u64, data: &[u8]) -> Result<()> {
-        with_file!(self, file => {
+        with_file!(self, file, read_pos => {
+            // Vooruitgelezen data kan na deze schrijfactie verouderd zijn.
+            *read_pos = None;
             file.seek(SeekFrom::Start(offset)).await?;
             file.write_all(data).await?;
             file.flush().await?;
@@ -512,14 +535,14 @@ impl RemoteFile {
     }
 
     pub async fn stat(&self) -> Result<Entry> {
-        with_file!(self, file => {
+        with_file!(self, file, _read_pos => {
             let attrs = file.metadata().await?;
             Ok(Entry::from_attrs(String::new(), &attrs))
         })
     }
 
     pub async fn sync(&self) -> Result<()> {
-        with_file!(self, file => { Ok(file.sync_all().await?) })
+        with_file!(self, file, _read_pos => { Ok(file.sync_all().await?) })
     }
 
     pub async fn close(self) -> Result<()> {
