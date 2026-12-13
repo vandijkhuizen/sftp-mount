@@ -3,6 +3,7 @@ name = "winfsp-mount"
 description = "Koppelt de Mac mini als schijfletter in Windows via WinFsp en SFTP"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
