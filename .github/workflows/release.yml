@@ -23,7 +23,7 @@ jobs:
     env:
       SIGNEREN: ${{ vars.ARTIFACT_SIGNING_ACCOUNT != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -132,7 +132,7 @@ jobs:
             Write-Host "$($_.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sftp-mount-release
           path: dist/*
