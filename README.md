@@ -74,3 +74,9 @@ cargo run -p sftp-core --example probe -- --host macmini.local --user addy cat D
 - Valt de verbinding weg (slaapstand, ander netwerk, herstarte server), dan verbindt de eerstvolgende bewerking vanzelf opnieuw. Open bestanden worden daarna opnieuw geopend. Na een slaapstand kan de eerste bewerking ongeveer 10 seconden duren: zo lang wacht SFTP op een antwoord van de oude verbinding.
 - Nog niet gebouwd: inloggen via de SSH-agent, tijdstempels doorzetten naar de Mac (`set_basic_info`).
 - Alle bestanden krijgen in Windows volledige rechten. De echte rechten bepaalt de Mac mini.
+
+## Licentie
+
+[MIT](LICENSE)
+
+De exe's bevatten code van andere projecten: de Rust-standaardbibliotheek en de gebruikte crates. Elk daarvan heeft een eigen licentie. [WinFsp](https://winfsp.dev) zit niet in de exe's en installeer je zelf.

@@ -3,6 +3,7 @@ name = "sftp-tray"
 description = "Systeemvak-app om SFTP-schijven (zoals de Mac mini) te koppelen en in te stellen"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
