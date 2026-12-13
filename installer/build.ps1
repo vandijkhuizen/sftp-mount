@@ -5,7 +5,7 @@
 #   .\installer\build.ps1                       # alles: exe's, msi en setup
 #   .\installer\build.ps1 -Stap msi -SkipCargo  # alleen de msi, exe's staan al in target\release
 #   .\installer\build.ps1 -Stap bundle          # alleen de setup, msi staat al klaar
-#   .\installer\build.ps1 -WinFspMsi <pad>      # eigen WinFsp-msi in plaats van de nieuwste van GitHub
+#   .\installer\build.ps1 -WinFspMsi <pad>      # eigen WinFsp-msi in plaats van de vastgezette versie
 #
 # In CI worden de stappen los aangeroepen, zodat er tussendoor gesigneerd kan worden.
 # Vereist: Rust (MSVC) en de .NET SDK. WiX wordt als dotnet-tool geïnstalleerd.
@@ -57,13 +57,18 @@ if ($Stap -in "alles", "msi") {
 
 if ($Stap -in "alles", "bundle") {
     if (-not $WinFspMsi) {
-        $release = Invoke-RestMethod "https://api.github.com/repos/winfsp/winfsp/releases/latest"
-        $asset = $release.assets | Where-Object { $_.name -like "winfsp-*.msi" } | Select-Object -First 1
-        if (-not $asset) { throw "Geen WinFsp-msi gevonden in $($release.tag_name)" }
-        $WinFspMsi = Join-Path $out $asset.name
+        # Vaste versie met controle op de hash; bijwerken = deze drie regels aanpassen.
+        $winfspUrl = "https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi"
+        $winfspSha256 = "36CE01F9EEDBBE6842B7FB4BEDC79D7D4F71983E8ACEB6877B46A07B331C7E19"
+        $WinFspMsi = Join-Path $out "winfsp-2.2.26323.msi"
         if (-not (Test-Path $WinFspMsi)) {
-            Write-Host "WinFsp $($release.tag_name) downloaden: $($asset.name)"
-            Invoke-WebRequest $asset.browser_download_url -OutFile $WinFspMsi
+            Write-Host "WinFsp downloaden: $winfspUrl"
+            Invoke-WebRequest $winfspUrl -OutFile $WinFspMsi
+        }
+        $hash = (Get-FileHash $WinFspMsi -Algorithm SHA256).Hash
+        if ($hash -ne $winfspSha256) {
+            Remove-Item $WinFspMsi
+            throw "SHA256 van WinFsp klopt niet: $hash (verwacht $winfspSha256)"
         }
     }
     Invoke-Checked wix @("build",

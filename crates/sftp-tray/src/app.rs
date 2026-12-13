@@ -53,6 +53,14 @@ pub fn run() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    // Staat starten bij aanmelden nog op een oude kopie (bijvoorbeeld een losse
+    // exe van vóór de installer), dan wijst het daarna naar deze exe.
+    if system::autostart_enabled()
+        && let Err(e) = system::set_autostart(true)
+    {
+        tracing::warn!("starten bij aanmelden bijwerken mislukt: {e:#}");
+    }
+
     winfsp_mount::init_winfsp()?;
     nwg::init().context("Windows-vensters starten mislukt")?;
     // Zonder dit vergroot Windows het venster als bitmap en wordt het wazig.
