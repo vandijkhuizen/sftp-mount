@@ -1,0 +1,49 @@
+<!--
+  MSI voor sftp-mount: zet sftp-tray.exe en winfsp-mount.exe in
+  Program Files\SEVENP\sftp-mount en maakt een snelkoppeling in het startmenu.
+  WinFsp zit hier niet in; dat installeert de bundel (bundle.wxs) of Intune.
+  Bouwen: installer\build.ps1
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="sftp-mount"
+           Manufacturer="SEVENP"
+           Version="$(Version)"
+           UpgradeCode="6f3c1f5e-2b8a-4d7e-9a51-0c4e8b7d2a13"
+           Scope="perMachine">
+    <SummaryInformation Description="SFTP-schijven in de Windows Verkenner" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Er is al een nieuwere versie van sftp-mount geïnstalleerd." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="SevenpFolder" Name="SEVENP">
+        <Directory Id="INSTALLFOLDER" Name="sftp-mount" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="Programma" Directory="INSTALLFOLDER">
+      <Component>
+        <File Id="SftpTrayExe" Source="$(BinDir)\sftp-tray.exe" KeyPath="yes" />
+      </Component>
+      <Component>
+        <File Id="WinfspMountExe" Source="$(BinDir)\winfsp-mount.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="Snelkoppeling">
+        <Shortcut Id="SftpTrayShortcut"
+                  Name="SFTP-schijven"
+                  Description="SFTP-schijven koppelen en instellen"
+                  Target="[INSTALLFOLDER]sftp-tray.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\SEVENP\sftp-mount" Name="Snelkoppeling"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Hoofd">
+      <ComponentGroupRef Id="Programma" />
+      <ComponentRef Id="Snelkoppeling" />
+    </Feature>
+  </Package>
+</Wix>

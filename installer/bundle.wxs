@@ -1,0 +1,38 @@
+<!--
+  Setup-exe voor sftp-mount: installeert eerst WinFsp (als dat er nog niet is)
+  en daarna sftp-mount.msi. WinFsp blijft staan als je sftp-mount verwijdert.
+  Bouwen: installer\build.ps1
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Bundle Name="sftp-mount"
+          Manufacturer="SEVENP"
+          Version="$(Version)"
+          UpgradeCode="a7d24c90-5e1b-4f63-8c2d-91b0e6f4a358">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication
+          Theme="hyperlinkLicense"
+          LicenseUrl=""
+          LaunchTarget="[ProgramFiles64Folder]SEVENP\sftp-mount\sftp-tray.exe" />
+    </BootstrapperApplication>
+
+    <!-- WinFsp registreert zich in de 32-bits registerweergave. -->
+    <util:RegistrySearch Id="ZoekWinFsp"
+                         Root="HKLM"
+                         Key="SOFTWARE\WinFsp"
+                         Value="InstallDir"
+                         Bitness="always32"
+                         Result="exists"
+                         Variable="WinFspAanwezig" />
+
+    <Chain>
+      <MsiPackage Id="WinFsp"
+                  SourceFile="$(WinFspMsi)"
+                  Permanent="yes"
+                  Visible="yes"
+                  InstallCondition="NOT WinFspAanwezig" />
+      <MsiPackage Id="SftpMount" SourceFile="$(Msi)" />
+    </Chain>
+  </Bundle>
+</Wix>

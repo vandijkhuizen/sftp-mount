@@ -14,6 +14,15 @@ Windows Verkenner ──► WinFsp ──► winfsp-mount ──► sftp-core �
 | `crates/winfsp-mount` | Windows | WinFsp-bestandssysteem dat de aanroepen van de Verkenner vertaalt naar SFTP, plus de CLI `winfsp-mount` |
 | `crates/sftp-tray` | Windows | App in het systeemvak: meerdere koppelingen instellen, koppelen en ontkoppelen |
 
+## Installeren
+
+Download van de [releases](../../releases):
+
+- `sftp-mount-<versie>-setup.exe`: installeert WinFsp als dat nog ontbreekt en daarna sftp-mount. Voor handmatig installeren.
+- `sftp-mount-<versie>.msi`: alleen sftp-mount, bijvoorbeeld voor uitrol via Intune. WinFsp moet er dan al zijn.
+
+Beide zetten `sftp-tray.exe` en `winfsp-mount.exe` in `C:\Program Files\SEVENP\sftp-mount` en maken de snelkoppeling *SFTP-schijven* in het startmenu. Zelf bouwen: `.\installer\build.ps1` (vereist ook de .NET SDK). Signeren en releases: zie [installer/SIGNEREN.md](installer/SIGNEREN.md).
+
 ## Mac mini voorbereiden
 
 1. *Systeeminstellingen → Algemeen → Delen → Extern inloggen* aanzetten.
@@ -48,7 +57,7 @@ cargo build --release -p sftp-tray
 - **Zonder schijfletter** (de standaard) verschijnt een koppeling als map in `%USERPROFILE%\SFTP\<naam>`. Die map staat, net als OneDrive, als *SFTP-schijven* in de zijbalk van de Verkenner. Dat item wordt per gebruiker in `HKCU` gezet en verdwijnt weer als geen enkele koppeling het nog nodig heeft.
 - Een onbekende server toont eerst de vingerafdruk van de hostsleutel. Pas na *Ja* wordt die opgeslagen in `known_hosts`.
 - De instellingen staan in `%APPDATA%\sftp-mount\config.toml` en de logregels in `sftp-tray.log` in dezelfde map. Met `--config <pad>` gebruik je een ander bestand. Er worden geen wachtwoorden opgeslagen.
-- *Starten bij aanmelden* zet de exe in `HKCU\...\Run`. Let op: blokkeert een Defender ASR-regel onbekende programma's, dan moet de map met de exe daar een uitzondering voor hebben.
+- *Starten bij aanmelden* zet de exe in `HKCU\...\Run`. Let op: blokkeert een Defender ASR-regel onbekende programma's (*Uw organisatie heeft deze app geblokkeerd*), dan moet de map met de exe daar een uitzondering voor hebben, bijvoorbeeld `C:\Program Files\SEVENP\*`. Zie [installer/SIGNEREN.md](installer/SIGNEREN.md).
 
 ## Op macOS testen (zonder Windows)
 

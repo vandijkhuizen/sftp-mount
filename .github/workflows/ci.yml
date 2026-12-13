@@ -30,6 +30,10 @@ jobs:
       - name: Release-build winfsp-mount en sftp-tray
         if: runner.os == 'Windows'
         run: cargo build --release -p winfsp-mount -p sftp-tray
+      - name: Installers bouwen (zonder handtekening)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\installer\build.ps1 -SkipCargo
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:
@@ -37,3 +41,5 @@ jobs:
           path: |
             target/release/winfsp-mount.exe
             target/release/sftp-tray.exe
+            target/installer/sftp-mount.msi
+            target/installer/sftp-mount-setup.exe
