@@ -1,5 +1,5 @@
 # Bouwt, signeert en publiceert sftp-mount bij een tag als v0.2.0.
-# Handmatig starten (workflow_dispatch) bouwt en signeert ook, maar maakt geen release.
+# Ongesigneerde builds komen uit de CI-workflow; alleen een tag wordt gesigneerd.
 #
 # Signeren gebeurt met Azure Artifact Signing en staat pas aan als de
 # repository-variabele ARTIFACT_SIGNING_ACCOUNT gevuld is. Zie installer/SIGNEREN.md.
@@ -9,7 +9,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,11 +28,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Versie controleren
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           $version = (Select-String Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} past niet bij versie $version in Cargo.toml" }
+          # Msi accepteert alleen major.minor.build (max 255.255.65535), zonder -rc of +build.
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)$' -or [int]$Matches[1] -gt 255 -or [int]$Matches[2] -gt 255 -or [int]$Matches[3] -gt 65535) {
+            throw "Versie $version kan niet in een msi; gebruik major.minor.patch zonder toevoeging"
+          }
 
       - name: Exe's bouwen
         run: cargo build --release -p winfsp-mount -p sftp-tray

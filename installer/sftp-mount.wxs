@@ -11,7 +11,7 @@
            UpgradeCode="6f3c1f5e-2b8a-4d7e-9a51-0c4e8b7d2a13"
            Scope="perMachine">
     <SummaryInformation Description="SFTP-schijven in de Windows Verkenner" />
-    <MajorUpgrade DowngradeErrorMessage="Er is al een nieuwere versie van sftp-mount geïnstalleerd." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Er is al een nieuwere versie van sftp-mount geïnstalleerd." />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">

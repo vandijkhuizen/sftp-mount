@@ -32,11 +32,15 @@ slaat hij het signeren over en bouwt hij alleen.
 | `ARTIFACT_SIGNING_PROFILE` | Naam van het certificaatprofiel |
 
 Dit zijn geen geheimen: inloggen gaat via OIDC, zonder wachtwoord of sleutel in GitHub.
-Onder *Settings → Environments → release* kun je eventueel vastleggen dat alleen tags `v*` mogen deployen.
+
+**Verplicht:** zet onder *Settings → Environments → release* bij *Deployment branches and tags*
+de keuze *Selected branches and tags* met alleen de tagregel `v*`. Anders kan een workflow op een willekeurige
+branch zich als `release` voordoen en code laten signeren als SEVENP. Wil je elke release eerst zelf goedkeuren,
+zet dan ook *Required reviewers* aan.
 
 ## Een release maken
 
-1. Verhoog `version` in `Cargo.toml` en merge dat naar `main`.
+1. Verhoog `version` in `Cargo.toml` (alleen `major.minor.patch`, zonder `-rc`) en merge dat naar `main`.
 2. `git tag v0.2.0 && git push origin v0.2.0`
 3. De workflow maakt een GitHub-release met de msi, de setup en de losse exe's.
 
