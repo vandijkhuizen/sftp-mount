@@ -35,7 +35,15 @@ pub fn run() -> anyhow::Result<()> {
         }
     }
     init_logging(&config_path);
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "sftp-tray start");
+    // Zonder console is een panic anders onzichtbaar: de app is dan gewoon weg.
+    std::panic::set_hook(Box::new(|info| {
+        tracing::error!("onverwachte fout: {info}");
+    }));
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        exe = %std::env::current_exe().unwrap_or_default().display(),
+        "sftp-tray start"
+    );
 
     if !system::claim_single_instance() {
         system::info_box(
