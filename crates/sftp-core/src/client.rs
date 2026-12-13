@@ -1,6 +1,7 @@
 use std::io::SeekFrom;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use russh::client;
@@ -137,6 +138,10 @@ struct Shared {
     /// Tijdstip van de laatste mislukte poging; ook het slot dat zorgt dat
     /// maar één aanroep tegelijk opnieuw verbindt.
     reconnect: Mutex<Option<Instant>>,
+    /// Telt op na elke schrijfactie of lengtewijziging via deze client. Een
+    /// andere open handle mag daarna zijn vooruitgelezen data niet meer
+    /// hergebruiken.
+    write_epoch: AtomicU64,
 }
 
 /// Verbinding met de server. Valt de verbinding weg (slaapstand, ander
@@ -177,6 +182,7 @@ impl Client {
                 opts,
                 conn: RwLock::new(Arc::new(conn)),
                 reconnect: Mutex::new(None),
+                write_epoch: AtomicU64::new(0),
             }),
         })
     }
@@ -274,6 +280,7 @@ impl Client {
                 generation,
                 // Een vers geopend bestand staat aan het begin.
                 read_pos: Some(0),
+                read_epoch: self.write_epoch(),
             }),
         })
     }
@@ -310,6 +317,15 @@ impl Client {
             };
             Ok(c.sftp.set_metadata(path, attrs).await?)
         })
+        .inspect(|_| self.bump_write_epoch())
+    }
+
+    fn bump_write_epoch(&self) {
+        self.shared.write_epoch.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn write_epoch(&self) -> u64 {
+        self.shared.write_epoch.load(Ordering::SeqCst)
     }
 
     /// Totale en vrije ruimte in bytes, als de server `statvfs@openssh.com` kent.
@@ -434,20 +450,24 @@ struct FileState {
     /// vooruitgelezen data van russh-sftp weg en begint de pijplijn opnieuw.
     /// `None` na een schrijfactie, fout of einde bestand.
     read_pos: Option<u64>,
+    /// Schrijfteller van de client toen `read_pos` gezet werd. Is die
+    /// intussen opgelopen (schrijfactie via een andere handle), dan wordt
+    /// toch gezocht.
+    read_epoch: u64,
 }
 
 /// Voert `$body` uit met het open bestand `$f`, en opent het zo nodig
 /// opnieuw. Bij een verbroken verbinding: opnieuw verbinden, opnieuw
 /// openen en `$body` nog één keer uitvoeren.
 macro_rules! with_file {
-    ($self:ident, $f:ident, $pos:ident => $body:block) => {{
+    ($self:ident, $f:ident, ($pos:ident, $epoch:ident) => $body:block) => {{
         let mut state = $self.state.lock().await;
         $self.ensure_open(&mut state).await?;
         let generation = state.generation;
         let first: Result<_> = {
-            let FileState { file, read_pos, .. } = &mut *state;
+            let FileState { file, read_pos, read_epoch, .. } = &mut *state;
             let $f = file.as_mut().expect("net geopend");
-            let $pos = read_pos;
+            let ($pos, $epoch) = (read_pos, read_epoch);
             async { $body }.await
         };
         match first {
@@ -456,9 +476,9 @@ macro_rules! with_file {
                 state.file = None;
                 $self.client.reconnect(generation).await?;
                 $self.ensure_open(&mut state).await?;
-                let FileState { file, read_pos, .. } = &mut *state;
+                let FileState { file, read_pos, read_epoch, .. } = &mut *state;
                 let $f = file.as_mut().expect("net geopend");
-                let $pos = read_pos;
+                let ($pos, $epoch) = (read_pos, read_epoch);
                 async { $body }.await
             }
             other => other,
@@ -498,51 +518,73 @@ impl RemoteFile {
 
     /// Leest maximaal `len` bytes vanaf `offset`. Minder bytes = einde bestand.
     pub async fn read_at(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
-        with_file!(self, file, read_pos => {
+        with_file!(self, file, (read_pos, read_epoch) => {
+            // Vóór het lezen vastleggen: een schrijfactie die tijdens het
+            // lezen klaarkomt maakt de vooruitgelezen data verdacht.
+            let epoch = self.client.write_epoch();
             // Eerst wissen: bij een fout halverwege moet de volgende keer
             // wel weer gezocht worden.
-            if read_pos.take() != Some(offset) {
+            let mut seeked = read_pos.take() != Some(offset) || *read_epoch != epoch;
+            if seeked {
                 file.seek(SeekFrom::Start(offset)).await?;
             }
             let mut buf = vec![0u8; len];
             let mut filled = 0;
-            while filled < len {
-                let n = file.read(&mut buf[filled..]).await?;
-                if n == 0 {
-                    break;
+            loop {
+                while filled < len {
+                    let n = file.read(&mut buf[filled..]).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    filled += n;
                 }
-                filled += n;
+                // Zonder seek kan een korte uitkomst een verouderd "eof" van
+                // russh-sftp zijn (het bestand is intussen gegroeid): zoek
+                // dan alsnog en lees de rest opnieuw.
+                if filled < len && !seeked {
+                    file.seek(SeekFrom::Start(offset + filled as u64)).await?;
+                    seeked = true;
+                    continue;
+                }
+                break;
             }
             buf.truncate(filled);
             // Bij het einde van het bestand onthoudt russh-sftp "eof"; een
             // seek wist dat, voor als het bestand intussen groeit.
             if filled == len {
                 *read_pos = Some(offset + filled as u64);
+                *read_epoch = epoch;
             }
             Ok(buf)
         })
     }
 
     pub async fn write_at(&self, offset: u64, data: &[u8]) -> Result<()> {
-        with_file!(self, file, read_pos => {
-            // Vooruitgelezen data kan na deze schrijfactie verouderd zijn.
+        with_file!(self, file, (read_pos, _read_epoch) => {
+            // Vooruitgelezen data kan na deze schrijfactie verouderd zijn,
+            // ook die van andere handles op dit bestand.
             *read_pos = None;
-            file.seek(SeekFrom::Start(offset)).await?;
-            file.write_all(data).await?;
-            file.flush().await?;
-            Ok(())
+            let result: Result<()> = async {
+                file.seek(SeekFrom::Start(offset)).await?;
+                file.write_all(data).await?;
+                file.flush().await?;
+                Ok(())
+            }
+            .await;
+            self.client.bump_write_epoch();
+            result
         })
     }
 
     pub async fn stat(&self) -> Result<Entry> {
-        with_file!(self, file, _read_pos => {
+        with_file!(self, file, (_read_pos, _read_epoch) => {
             let attrs = file.metadata().await?;
             Ok(Entry::from_attrs(String::new(), &attrs))
         })
     }
 
     pub async fn sync(&self) -> Result<()> {
-        with_file!(self, file, _read_pos => { Ok(file.sync_all().await?) })
+        with_file!(self, file, (_read_pos, _read_epoch) => { Ok(file.sync_all().await?) })
     }
 
     pub async fn close(self) -> Result<()> {
