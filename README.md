@@ -1,5 +1,7 @@
 # sftp-mount
 
+[![CI](https://github.com/vandijkhuizen/sftp-mount/actions/workflows/ci.yml/badge.svg)](https://github.com/vandijkhuizen/sftp-mount/actions/workflows/ci.yml) [![Licentie: MIT](https://img.shields.io/badge/licentie-MIT-blue.svg)](LICENSE)
+
 De Mac mini als schijfletter in de Windows Verkenner, via SFTP (SSH). Geschreven in Rust.
 
 ```
