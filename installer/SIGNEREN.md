@@ -41,7 +41,8 @@ branch zich als `release` voordoen en code laten signeren als SEVENP.
 niet-gereviewde commit zetten. Doe daarom minstens één van deze twee:
 - *Settings → Rules → Rulesets → New tag ruleset*: doel `v*`, regels *Restrict creations*, *Restrict updates* en
   *Restrict deletions*, en alleen beheerders in de *Bypass list*.
-- *Required reviewers* aanzetten op de environment `release`, zodat elke release eerst goedgekeurd moet worden.
+- *Required reviewers* én *Prevent self-review* aanzetten op de environment `release`, zodat elke release eerst
+  door iemand anders goedgekeurd moet worden.
 
 ## Een release maken
 
