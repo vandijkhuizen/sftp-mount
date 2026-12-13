@@ -1,0 +1,143 @@
+# Bouwt, signeert en publiceert sftp-mount bij een tag als v0.2.0.
+# Handmatig starten (workflow_dispatch) bouwt en signeert ook, maar maakt geen release.
+#
+# Signeren gebeurt met Azure Artifact Signing en staat pas aan als de
+# repository-variabele ARTIFACT_SIGNING_ACCOUNT gevuld is. Zie installer/SIGNEREN.md.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      SIGNEREN: ${{ vars.ARTIFACT_SIGNING_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Versie controleren
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = (Select-String Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} past niet bij versie $version in Cargo.toml" }
+
+      - name: Exe's bouwen
+        run: cargo build --release -p winfsp-mount -p sftp-tray
+
+      - name: Inloggen bij Azure
+        if: env.SIGNEREN == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Exe's signeren
+        if: env.SIGNEREN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\target\release\sftp-tray.exe
+            ${{ github.workspace }}\target\release\winfsp-mount.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Msi bouwen
+        shell: pwsh
+        run: .\installer\build.ps1 -Stap msi -SkipCargo
+
+      - name: Msi signeren
+        if: env.SIGNEREN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\target\installer\sftp-mount.msi
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Setup bouwen
+        shell: pwsh
+        run: |
+          .\installer\build.ps1 -Stap bundle
+          # De Burn-engine apart signeren: die draait eerst en pakt de rest uit.
+          wix burn detach target\installer\sftp-mount-setup.exe -engine target\installer\engine.exe
+          if ($LASTEXITCODE -ne 0) { throw "wix burn detach faalde" }
+
+      - name: Setup-engine signeren
+        if: env.SIGNEREN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\target\installer\engine.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Engine terugzetten
+        if: env.SIGNEREN == 'true'
+        shell: pwsh
+        run: |
+          $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
+          wix burn reattach target\installer\sftp-mount-setup.exe -engine target\installer\engine.exe -o target\installer\sftp-mount-setup.exe
+          if ($LASTEXITCODE -ne 0) { throw "wix burn reattach faalde" }
+
+      - name: Setup signeren
+        if: env.SIGNEREN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\target\installer\sftp-mount-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Bestanden klaarzetten
+        id: bestanden
+        shell: pwsh
+        run: |
+          $version = (Select-String Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $dir = New-Item -ItemType Directory -Force dist
+          Copy-Item target\installer\sftp-mount.msi "$dir\sftp-mount-$version.msi"
+          Copy-Item target\installer\sftp-mount-setup.exe "$dir\sftp-mount-$version-setup.exe"
+          Copy-Item target\release\sftp-tray.exe, target\release\winfsp-mount.exe $dir
+          Get-ChildItem $dir | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            Write-Host "$($_.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sftp-mount-release
+          path: dist/*
+
+      - name: GitHub-release maken
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" (Get-ChildItem dist).FullName --title "sftp-mount ${{ github.ref_name }}" --generate-notes
